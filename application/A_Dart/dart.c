@@ -357,6 +357,7 @@ uint32_t dart_hw_legacy_now_ms(void)
 /**
  * @brief 生成一份位置、速度、限位和在线状态一致的反馈快照。
  * @param feedback 输出快照；空指针会被安全忽略。
+ * updata
  */
 void dart_hw_legacy_sample_feedback(dart_feedback_t *feedback)
 {

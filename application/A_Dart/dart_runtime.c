@@ -109,9 +109,9 @@ static void legacy_operator_bridge(uint32_t now_ms)
     uint8_t right = rc_ctrl.rc.s[RC_s_R];
 
     if (right != runtime.last_right_switch && switch_is_up(right)) {
-        submit_local_command(DART_COMMAND_SELECT_FRONT, DART_GOAL_FRONT, now_ms);
+        submit_local_command(DART_COMMAND_SELECT_GOAL, DART_GOAL_FRONT, now_ms);
     } else if (left != runtime.last_left_switch && switch_is_up(left)) {
-        submit_local_command(DART_COMMAND_SELECT_BASE, DART_GOAL_BASE, now_ms);
+        submit_local_command(DART_COMMAND_SELECT_GOAL, DART_GOAL_BASE, now_ms);
     }
 
     if (runtime.sm.status.state == DART_STATE_STANDBY &&

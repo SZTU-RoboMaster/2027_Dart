@@ -76,6 +76,16 @@ static bool elapsed(uint32_t now_ms, uint32_t start_ms, uint32_t duration_ms)
 }
 
 /**
+ * @brief 确认目标属于有效业务目标，可以用于索引目标标定数组。
+ * @param goal 待检查的目标；NONE 和未定义的枚举值均无效。
+ * @return true 表示前哨站或基地目标。
+ */
+static bool goal_is_valid(dart_goal_t goal)
+{
+    return goal == DART_GOAL_FRONT || goal == DART_GOAL_BASE;
+}
+
+/**
  * @brief 判断实际位置是否进入目标位置的绝对误差范围。
  *
  * 该辅助函数只判断位置误差，不判断电机是否在线、是否超时或是否触发限位。调用者必须
@@ -829,8 +839,11 @@ void dart_sm_command(dart_sm_t *sm, const dart_command_t *command, uint32_t now_
 
     switch (command->type) {
         /* 目标选择可以预先保存，真正开始循环仍需 START_CYCLE。 */
-        case DART_COMMAND_SELECT_FRONT: sm->status.goal = DART_GOAL_FRONT; break;
-        case DART_COMMAND_SELECT_BASE: sm->status.goal = DART_GOAL_BASE; break;
+        case DART_COMMAND_SELECT_GOAL:
+            if (goal_is_valid(command->goal)) {
+                sm->status.goal = command->goal;
+            }
+            break;
         case DART_COMMAND_FIRE: sm->fire_requested = true; break;
         case DART_COMMAND_RESET:
         case DART_COMMAND_ABORT:
@@ -858,14 +871,16 @@ void dart_sm_command(dart_sm_t *sm, const dart_command_t *command, uint32_t now_
         case DART_COMMAND_EXIT_MANUAL:
             if (sm->status.state == DART_STATE_MANUAL) transition(sm, DART_STATE_STANDBY, now_ms);
             break;
-        case DART_COMMAND_START_CYCLE:
-            /* 新一轮总是从零号弹开始，且必须已经位于安全待机状态。 */
-            if (command->goal != DART_GOAL_NONE) sm->status.goal = command->goal;
-            if (sm->status.state == DART_STATE_STANDBY && sm->status.goal != DART_GOAL_NONE) {
-                sm->status.shot_index = 0U;
-                transition(sm, DART_STATE_PREPARE, now_ms);
-            }
+        case DART_COMMAND_START_CYCLE: {
+            /* 先校验状态和实际使用的目标，拒绝的命令不能改写本轮上下文。 */
+            if (sm->status.state != DART_STATE_STANDBY) break;
+            dart_goal_t goal = command->goal == DART_GOAL_NONE ? sm->status.goal : command->goal;
+            if (!goal_is_valid(goal)) break;
+            sm->status.goal = goal;
+            sm->status.shot_index = 0U;
+            transition(sm, DART_STATE_PREPARE, now_ms);
             break;
+        }
         default: break;
     }
 }
@@ -917,7 +932,7 @@ void dart_sm_step(dart_sm_t *sm,
             break;
         case DART_STATE_PREPARE:
             /* 验证业务目标后，把具体备弹动作交给换弹策略。 */
-            if (sm->status.goal == DART_GOAL_NONE) {
+            if (!goal_is_valid(sm->status.goal)) {
                 report_fault(sm, DART_FAULT_PARAMETER_INVALID, true, now_ms);
             } else {
                 transition(sm, DART_STATE_RELOAD, now_ms);
@@ -940,6 +955,11 @@ void dart_sm_step(dart_sm_t *sm,
             break;
         }
         case DART_STATE_AIM: {
+            /* 使用目标作为数组下标之前再次检查，异常上下文不得读取越界标定值。 */
+            if (!goal_is_valid(sm->status.goal)) {
+                report_fault(sm, DART_FAULT_PARAMETER_INVALID, true, now_ms);
+                break;
+            }
             /* 扳机采用“目标类型 × 发序号”的标定位置，Yaw 在基础值上叠加视觉误差。 */
             command_position(sm, DART_AXIS_TRIGGER,
                              sm->parameters->trigger_distance[sm->status.goal][sm->status.shot_index]);

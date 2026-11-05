@@ -56,8 +56,7 @@ typedef enum {
     DART_COMMAND_RETRY_RECOVERY, /* 从失败步骤重新发起一整套恢复。 */
     DART_COMMAND_ENTER_MANUAL,   /* 从待机进入人工维护模式。 */
     DART_COMMAND_EXIT_MANUAL,    /* 退出人工模式并执行安全恢复。 */
-    DART_COMMAND_SELECT_FRONT,   /* 选择前哨站目标。 */
-    DART_COMMAND_SELECT_BASE     /* 选择基地目标。 */
+    DART_COMMAND_SELECT_GOAL     /* 选择 goal 字段指定的前哨站或基地目标。 */
 } dart_command_type_t;
 
 typedef enum {
@@ -88,7 +87,7 @@ typedef struct {
     uint32_t sequence;          /* 发送方递增序号，用于诊断重复或乱序。 */
     uint32_t timestamp_ms;      /* 命令生成时刻，不是状态机消费时刻。 */
     dart_command_type_t type;   /* 命令类型。 */
-    dart_goal_t goal;           /* 仅目标选择或启动命令使用。 */
+    dart_goal_t goal;           /* SELECT_GOAL 指定有效目标；START_CYCLE 可传 NONE 沿用已选目标。 */
 } dart_command_t;
 
 typedef struct {
