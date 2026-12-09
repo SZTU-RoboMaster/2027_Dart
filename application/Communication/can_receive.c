@@ -162,6 +162,7 @@ void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef *hcan) {
             case CAN_6020_YAW: get_motor_measure(&motor_6020[0], rx_data);
                 get_motor_round_cnt(motor_6020[0]);
                 break;
+
             case CAN_3508_TURN_LEFT: get_motor_measure(&motor_3508[3], rx_data);
                 get_motor_round_cnt(motor_3508[3]);
                 break;
@@ -192,7 +193,8 @@ fp32 motor_ecd_to_rad_change(uint16_t ecd, uint16_t offset_ecd) {
 
 uint8_t CANx_SendStdData(CAN_HandleTypeDef *hcan,uint16_t ID,uint8_t *pData,uint16_t Len)
 {
-    static CAN_TxHeaderTypeDef   Tx_Header;
+    CAN_TxHeaderTypeDef Tx_Header = {0};
+    uint32_t send_mail_box;
 
     Tx_Header.StdId=ID;
     Tx_Header.ExtId=0;
@@ -200,14 +202,8 @@ uint8_t CANx_SendStdData(CAN_HandleTypeDef *hcan,uint16_t ID,uint8_t *pData,uint
     Tx_Header.RTR=0;
     Tx_Header.DLC=Len;
 
-    /*找到空的发送邮箱，把数据发送出去*/
-    if(HAL_CAN_AddTxMessage(hcan, &Tx_Header, pData, (uint32_t*)CAN_TX_MAILBOX0) != HAL_OK) //
-    {
-        if(HAL_CAN_AddTxMessage(hcan, &Tx_Header, pData, (uint32_t*)CAN_TX_MAILBOX1) != HAL_OK)
-        {
-            HAL_CAN_AddTxMessage(hcan, &Tx_Header, pData, (uint32_t*)CAN_TX_MAILBOX2);
-        }
-    }
+    /* HAL selects a free mailbox and writes its number through this pointer. */
+    return (uint8_t)HAL_CAN_AddTxMessage(hcan, &Tx_Header, pData, &send_mail_box);
 }
 
 

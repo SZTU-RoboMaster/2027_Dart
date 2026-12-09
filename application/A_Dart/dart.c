@@ -191,7 +191,7 @@ void dart_task(void const*pvParameters)
     vTaskDelay(DART_TASK_INIT_TIME);
     dart_init();//记得改
     turn_motor_init();
-    dart_reset();
+    //dart_reset();
     while(1)
     {
         dart_data_update();
@@ -257,18 +257,21 @@ void dart_task(void const*pvParameters)
             dm6006_turn_ctrl_handle();
         }
 
+        /* CAN2 0x1FF: GM6020 ID 1 voltage, then C620 IDs 6/7/8 current. */
         CAN_cmd_motor(CAN_2,
-                        CAN_MOTOR_0x200_ID,
-                        turndish_dart.turn_r_motor.give_current,
-                        turndish_dart.turn_l_motor.give_current,
-                        0,
-                        0);
+                      CAN_MOTOR_0x1FF_ID,
+                      gimbal_dart.motor_yaw.give_current,
+                      launcher_dart.push_motor_r.give_current,
+                      launcher_dart.trigger_motor.give_current,
+                      launcher_dart.push_motor_l.give_current);
+
+        /* C620 IDs 1/2: right/left turntable motors. */
         CAN_cmd_motor(CAN_2,
-                              CAN_MOTOR_0x1FF_ID,
-                       gimbal_dart.motor_yaw.give_current,
-                       launcher_dart.push_motor_r.give_current,
-                       launcher_dart.trigger_motor.give_current,
-                       launcher_dart.push_motor_l.give_current);
+                      CAN_MOTOR_0x200_ID,
+                      turndish_dart.turn_r_motor.give_current,
+                      turndish_dart.turn_l_motor.give_current,
+                      0,
+                      0);
 
         vTaskDelay(1);
     }
@@ -389,18 +392,22 @@ static void dart_reset()
          dart_motor_loop_cal();
          dm6006_turn_ctrl_handle();
 
+         /* CAN2 0x1FF: GM6020 ID 1 voltage, then C620 IDs 6/7/8 current. */
          CAN_cmd_motor(CAN_2,
-                              CAN_MOTOR_0x1FF_ID,
+                       CAN_MOTOR_0x1FF_ID,
                        gimbal_dart.motor_yaw.give_current,
                        launcher_dart.push_motor_r.give_current,
                        launcher_dart.trigger_motor.give_current,
                        launcher_dart.push_motor_l.give_current);
-          CAN_cmd_motor(CAN_2,
-                         CAN_MOTOR_0x200_ID,
-                         turndish_dart.turn_r_motor.give_current,
-                         turndish_dart.turn_l_motor.give_current,
-                         0,
-                         0);
+
+         /* C620 IDs 1/2: right/left turntable motors. */
+         CAN_cmd_motor(CAN_2,
+                       CAN_MOTOR_0x200_ID,
+                       turndish_dart.turn_r_motor.give_current,
+                       turndish_dart.turn_l_motor.give_current,
+                       0,
+                       0);
+
          vTaskDelay(1);
     }
 }
@@ -552,8 +559,8 @@ static void dart_launch_handle()
 
 static void set_drive_distance()
 {
-    dart_ready_manage.ready_set_drive_left_distance = (DART_LENGTH-SLIDE_LENGTH-10.5);
-    dart_ready_manage.ready_set_drive_right_distance = -(DART_LENGTH-SLIDE_LENGTH-10.5);
+    dart_ready_manage.ready_set_drive_left_distance = (DART_LENGTH-SLIDE_LENGTH-7.0);
+    dart_ready_manage.ready_set_drive_right_distance = -(DART_LENGTH-SLIDE_LENGTH-7.0);
 }
 
 static void set_turn_distance() {
@@ -594,12 +601,12 @@ static void set_lifting_reset_distance() {
 
 static void trigger_open()
 {
-    __HAL_TIM_SetCompare(&htim4,TIM_CHANNEL_1,500);
+    __HAL_TIM_SetCompare(Servo_Trigger_TIM, Servo_Trigger_Channel, 1500);
 }
 
 static void trigger_off()
 {
-    __HAL_TIM_SetCompare(&htim4,TIM_CHANNEL_1,1200);
+    __HAL_TIM_SetCompare(Servo_Trigger_TIM, Servo_Trigger_Channel, 1200);
 }
 
 static void dart_ready()
@@ -1018,7 +1025,7 @@ static void dart_goal_set_handle()
 
 static fp32 yaw_distance_conversion(int32_t ecd)
 {
-    return (fp32)ecd/8189*5;
+    return (fp32)ecd/8192*4;
 }
 
 //已完成
@@ -1042,19 +1049,17 @@ static void dart_control_handle()
 
 static fp32 trigger_distance_conversion(int32_t ecd)
 {
-    return (fp32)ecd/8192/19*5;
+    return (fp32)ecd/8192/19*4;
 }
 
 static fp32 drive_distance_conversion(int32_t ecd)
 {
-    //return (fp32)ecd/8192/3591*187*27*PI;
-    return ((fp32)ecd/8192/27)*19.32*2*PI;
+    return ((fp32)ecd/8192/51)*38.65*PI;
 }
 
 static fp32 turn_distance_conversion(int32_t ecd)
 {
-    //return (fp32)ecd/8192/3591*187*27*PI;
-    return (fp32)ecd/8192/19*5;
+    return (fp32)ecd/8192/19*4;
 }
 
 static void trigger_control()
@@ -1063,7 +1068,7 @@ static void trigger_control()
     {
         rc_ctrl.rc.ch[1]=0;
     }
-    launcher_dart.trigger_motor.angle_p.set-=rc_ctrl.rc.ch[1]*0.0001;
+    launcher_dart.trigger_motor.angle_p.set += rc_ctrl.rc.ch[1]*0.0001;
 }
 
 static void drive_control()
@@ -1074,8 +1079,8 @@ static void drive_control()
         rc_ctrl.rc.ch[3]=0;
     }
 
-    launcher_dart.push_motor_l.angle_p.set += rc_ctrl.rc.ch[3] * 0.0005;
-    launcher_dart.push_motor_r.angle_p.set-=rc_ctrl.rc.ch[3]*0.0005;
+    launcher_dart.push_motor_l.angle_p.set -= rc_ctrl.rc.ch[3] * 0.0005;
+    launcher_dart.push_motor_r.angle_p.set += rc_ctrl.rc.ch[3] * 0.0005;
 
 }
 
@@ -1164,8 +1169,15 @@ static void dart_relax_handle()
 
 static void dart_init()
 {
+    //右加下，减上
+    __HAL_TIM_SetCompare(Servo_Turn_RightFront_TIM, Servo_Turn_RightFront_Channel, 1800);//1000，2400，
+    __HAL_TIM_SetCompare(Servo_Turn_RightBack_TIM, Servo_Turn_RightBack_Channel, 1810);//1010，2410
+    __HAL_TIM_SetCompare(Turn_Limit_TIM, Turn_Limit_Channel, 1500);
+    //左加上，减下
+    __HAL_TIM_SetCompare(Servo_Turn_LeftFront_TIM, Servo_Turn_LeftFront_Channel, 1220);//2020，620
+    __HAL_TIM_SetCompare(Servo_Turn_LeftBack_TIM, Servo_Turn_LeftBack_Channel, 1190);//1990，590
+
     dart_bus_servo_close_load();
-    HAL_TIM_PWM_Start(&htim4,TIM_CHANNEL_1);
     trigger_open();
     //模式初始化
     gimbal_dart.mode=DART_RELAX;

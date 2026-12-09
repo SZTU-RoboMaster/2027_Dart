@@ -234,10 +234,17 @@ int main(void)
   MX_RNG_Init();
   MX_ADC1_Init();
   MX_TIM4_Init();
+  MX_TIM5_Init();
   MX_UART7_Init();
   MX_UART8_Init();
   /* USER CODE BEGIN 2 */
   HAL_TIM_PWM_Start(&htim12, TIM_CHANNEL_1);
+  HAL_TIM_PWM_Start(Servo_Turn_RightFront_TIM, Servo_Turn_RightFront_Channel);
+  HAL_TIM_PWM_Start(Servo_Turn_RightBack_TIM, Servo_Turn_RightBack_Channel);
+  HAL_TIM_PWM_Start(Servo_Trigger_TIM, Servo_Trigger_Channel);
+  HAL_TIM_PWM_Start(Turn_Limit_TIM, Turn_Limit_Channel);
+  HAL_TIM_PWM_Start(Servo_Turn_LeftFront_TIM, Servo_Turn_LeftFront_Channel);
+  HAL_TIM_PWM_Start(Servo_Turn_LeftBack_TIM, Servo_Turn_LeftBack_Channel);
   can_filter_init();
   Rest_Init();
   remote_control_init();

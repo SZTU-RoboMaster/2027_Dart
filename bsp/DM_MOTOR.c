@@ -96,6 +96,7 @@ fp32 uint_to_fp32(int x_int, fp32 x_min, fp32 x_max, int bits) {
  */
 void DM_MIT_Ctrl_Motor(CAN_TYPE can_type, uint16_t id, fp32 _pos, fp32 _vel, fp32 _KP, fp32 _KD, fp32 _torq) {
     static CAN_TxHeaderTypeDef Tx_Header;
+    uint32_t send_mail_box;
     uint16_t pos_tmp, vel_tmp, torq_tmp, kp_tmp, kd_tmp;
     pos_tmp = fp32_to_uint(_pos, P_MIN, P_MAX, 16);
     vel_tmp = fp32_to_uint(_vel, V_MIN, V_MAX, 12);
@@ -119,15 +120,15 @@ void DM_MIT_Ctrl_Motor(CAN_TYPE can_type, uint16_t id, fp32 _pos, fp32 _vel, fp3
 
     // 寻找空邮箱并发送数据，基本上就是把现有的邮箱都发一下看看成不成功
     if(can_type == CAN_1){
-        if(HAL_CAN_AddTxMessage(&hcan1, &Tx_Header, can_1.Tx_Data, (uint32_t *)CAN_TX_MAILBOX0) != HAL_OK) {
-            if(HAL_CAN_AddTxMessage(&hcan1, &Tx_Header, can_1.Tx_Data, (uint32_t *)CAN_TX_MAILBOX1) != HAL_OK) {
-                HAL_CAN_AddTxMessage(&hcan1, &Tx_Header, can_1.Tx_Data, (uint32_t *)CAN_TX_MAILBOX2);
+        if(HAL_CAN_AddTxMessage(&hcan1, &Tx_Header, can_1.Tx_Data, &send_mail_box) != HAL_OK) {
+            if(HAL_CAN_AddTxMessage(&hcan1, &Tx_Header, can_1.Tx_Data, &send_mail_box) != HAL_OK) {
+                HAL_CAN_AddTxMessage(&hcan1, &Tx_Header, can_1.Tx_Data, &send_mail_box);
             }
         }
     }else if(can_type == CAN_2){
-        if(HAL_CAN_AddTxMessage(&hcan2, &Tx_Header, can_1.Tx_Data, (uint32_t *)CAN_TX_MAILBOX0) != HAL_OK) {
-            if(HAL_CAN_AddTxMessage(&hcan2, &Tx_Header, can_1.Tx_Data, (uint32_t *)CAN_TX_MAILBOX1) != HAL_OK) {
-                HAL_CAN_AddTxMessage(&hcan2, &Tx_Header, can_1.Tx_Data, (uint32_t *)CAN_TX_MAILBOX2);
+        if(HAL_CAN_AddTxMessage(&hcan2, &Tx_Header, can_1.Tx_Data, &send_mail_box) != HAL_OK) {
+            if(HAL_CAN_AddTxMessage(&hcan2, &Tx_Header, can_1.Tx_Data, &send_mail_box) != HAL_OK) {
+                HAL_CAN_AddTxMessage(&hcan2, &Tx_Header, can_1.Tx_Data, &send_mail_box);
             }
         }
     }

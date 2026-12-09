@@ -71,22 +71,20 @@
 #define TURN_DISH_SPEED_MAX_OUT    16000.0f
 #define TURN_DISH_SPEED_MAX_IOUT   16000.0f
 
-#define RESET_YAW_POS                125.0f
-#define MIN_YAW_POS                  15.0f
-#define MAX_YAW_POS                  142.0f
+#define RESET_YAW_POS                0.0f
+#define MIN_YAW_POS                  0.0f
+#define MAX_YAW_POS                  100.0f
 
-#define RIGHT_YAW_POS                140.0f
-#define MID_YAW_POS                  73.944f
+#define RIGHT_YAW_POS                5.0f
+#define MID_YAW_POS                  5.0f
+
+#define RESET_TRIGGER_POS            (5.0f)
+#define MAX_TRIGGER_POS              (100.0f)
+#define MIN_TRIGGER_POS              (0.0f)
 
 #define RESET_PUSH_POS               5.0f
-
-#define RESET_TRIGGER_POS            (-55.0f)
-
-#define MAX_TRIGGER_POS              (-15.0f)
-#define MIN_TRIGGER_POS              (-95.0f)
-
-#define MAX_PUSH_POS                 675.0f
-#define MIN_PUSH_POS                 5.0f
+#define MAX_PUSH_POS                 663.0f
+#define MIN_PUSH_POS                 0.0f
 
 #define MIN_TURN_POS                 2.0f
 #define MAX_TURN_POS                 200.0f

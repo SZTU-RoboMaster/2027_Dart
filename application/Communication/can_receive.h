@@ -44,7 +44,7 @@ typedef enum
     DM6006_TURN_MOTOR_ID = 0x09,
 
     //电机控制 反馈ID
-    CAN_6020_YAW=0x205,
+    CAN_6020_YAW=0x205, // CAN2, GM6020 ID 1; voltage command 0x1FF
 
     CAN_3508_TRIGGER=0x207,
     CAN_3508_DRIVE_RIGHT=0x206,
