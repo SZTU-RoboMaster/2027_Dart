@@ -277,9 +277,6 @@ typedef struct {
 
     float turn_angle_ver[7];
 
-    void (*turn_l_motor_reset)(void);
-    void (*turn_r_motor_reset)(void);
-
     void (*turn_pid_calc)();
 }Turndish_t;
 
@@ -347,9 +344,6 @@ typedef struct
     float ready_start_drive_right_distance;
     float ready_set_lifting_distance;
     void (*set_drive_distance)(void);
-    void (*set_turn_distance)(void);
-    void (*set_lifting_load_distance)(void);
-    void (*set_lifting_reset_distance)(void);
 }Dart_Ready_Manage_t;
 
 extern void dart_task(void const*pvParameters);
