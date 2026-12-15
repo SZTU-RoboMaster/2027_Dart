@@ -45,13 +45,10 @@ static void dart_reset();
 static fp32 trigger_distance_conversion(int32_t ecd);
 static fp32 drive_distance_conversion(int32_t ecd);
 static fp32 turn_distance_conversion(int32_t ecd);
-static void steer_motor_control();
 static void trigger_open();
 static void trigger_off();
 static void turn_motor_init();
-
 static void dart_motor_loop_cal();
-
 void motor_yaw_pid_calc();
 void motor_push_pid_calc();
 void motor_trigger_pid_calc();
@@ -71,7 +68,10 @@ static void set_lifting_reset_distance();
 static void dart_bus_servo_init(void);
 static void dart_bus_servo_open_load(void);
 static void dart_bus_servo_close_load(void);
-
+static void dart_servo_up();
+static void dart_servo_down();
+static void dart_servo_limit_down();
+static void dart_servo_limit_up();
 static void dm6006_turn_ctrl_handle(void);
 static float yaw_slew_step(float current, float target, float max_step);
 
@@ -79,7 +79,7 @@ Dart_Init_Speed_t dart_init_speed=
 {
     .reset_speed_drive=-500,
     .reset_speed_yaw=-1000,
-    .reset_speed_trigger = 4000,
+    .reset_speed_trigger = -2000,
     .init_speed_turn = -4000,
 };
 
@@ -89,7 +89,7 @@ Gimbal_t gimbal_dart=
     .pid_calc = motor_yaw_pid_calc,
     .gimbal_motor_reset = Gimbal_motor_reset,
     .reset_yaw_flag = false,
-    .reset_yaw_pos = MID_YAW_POS,
+    .reset_yaw_pos = RESET_YAW_POS,
     .min_yaw_pos = MIN_YAW_POS,
     .max_yaw_pos = MAX_YAW_POS,
     .set_yaw_goal = YAW_MAX,
@@ -173,7 +173,7 @@ Dart_Ready_Manage_t dart_ready_manage=
     .ready_drive_slow_ok = false,
     .ready_finish_flag = false,
     .ready_drive_start_flag = false,
-    .ready_start_drive_left_distance = RESET_PUSH_POS,//上弹位置
+    .ready_start_drive_left_distance = RESET_PUSH_POS,
     .ready_start_drive_right_distance = -RESET_PUSH_POS,
     .set_drive_distance = set_drive_distance,
     .set_turn_distance = set_turn_distance,
@@ -190,8 +190,7 @@ void dart_task(void const*pvParameters)
 {
     vTaskDelay(DART_TASK_INIT_TIME);
     dart_init();//记得改
-    turn_motor_init();
-    //dart_reset();
+    dart_reset();
     while(1)
     {
         dart_data_update();
@@ -344,30 +343,6 @@ static void dart_reset()
              launcher_dart.push_r_motor_reset();
              launcher_dart.push_motor_r.angle_p.set=-launcher_dart.reset_push_pos;
          }
-        // if (!READ_L_TURN_PIN()&&!turndish_dart.reset_l_turn_flag)
-        // {
-        //     turndish_dart.turn_l_motor.angle_p.set=0xff;
-        //     turndish_dart.turn_l_motor.speed_p.set = dart_init_speed.init_speed_turn;
-        // }
-        //  if (READ_L_TURN_PIN()&&!turndish_dart.reset_l_turn_flag)
-        //  {
-        //      turndish_dart.reset_l_turn_flag = true;
-        //      turndish_dart.turn_l_motor_reset();
-        //      turndish_dart.turn_l_motor.angle_p.set = turndish_dart.reset_turn_pos;
-        //
-        //  }
-        //
-        //  if (!READ_R_TURN_PIN()&&!turndish_dart.reset_r_turn_flag)
-        //  {
-        //      turndish_dart.turn_r_motor.angle_p.set=0xff;
-        //      turndish_dart.turn_r_motor.speed_p.set = dart_init_speed.init_speed_turn;
-        //  }
-        //  if (READ_R_TURN_PIN()&&!turndish_dart.reset_r_turn_flag)
-        //  {
-        //      turndish_dart.reset_r_turn_flag = true;
-        //      turndish_dart.turn_r_motor_reset();
-        //      turndish_dart.turn_r_motor.angle_p.set = turndish_dart.reset_turn_pos;
-        //  }
          //判断扳机是否复位成功
          if (!READ_TRIGGER_PIN()&&!launcher_dart.reset_trigger_flag)
          {
@@ -384,7 +359,7 @@ static void dart_reset()
          if (gimbal_dart.reset_yaw_flag && launcher_dart.reset_push_l_flag &&
              launcher_dart.reset_trigger_flag && launcher_dart.reset_push_r_flag  &&
              MOTOR_PUSH_L_CHECK_POS() &&MOTOR_YAW_CHECK_POS() &&
-             MOTOR_TRIGGER_CHECK_POS() && MOTOR_PUSH_R_CHECK_POS())//&&turndish_dart.reset_l_turn_flag && turndish_dart.reset_r_turn_flag && MOTOR_L_TURN_CHECK_POS() && MOTOR_R_TURN_CHECK_POS()
+             MOTOR_TRIGGER_CHECK_POS() && MOTOR_PUSH_R_CHECK_POS())
          {
              break;
          }
@@ -392,7 +367,6 @@ static void dart_reset()
          dart_motor_loop_cal();
          dm6006_turn_ctrl_handle();
 
-         /* CAN2 0x1FF: GM6020 ID 1 voltage, then C620 IDs 6/7/8 current. */
          CAN_cmd_motor(CAN_2,
                        CAN_MOTOR_0x1FF_ID,
                        gimbal_dart.motor_yaw.give_current,
@@ -400,7 +374,6 @@ static void dart_reset()
                        launcher_dart.trigger_motor.give_current,
                        launcher_dart.push_motor_l.give_current);
 
-         /* C620 IDs 1/2: right/left turntable motors. */
          CAN_cmd_motor(CAN_2,
                        CAN_MOTOR_0x200_ID,
                        turndish_dart.turn_r_motor.give_current,
@@ -417,12 +390,12 @@ static void dart_scan_handle()
     if (dart_progress_mod == 0xff) {
         return;
     }
-#if 0
+#if 1
     dart_scan.finish_flag = true;
 #else
     //制导用
     // if (dart_goal_set.launcherable_num <= 1 ) {
-    //     gimbal_dart.motor_yaw.angle_p.set = 103.5f;
+    //     gimbal_dart.motor_yaw.angle_p.set = 50.0f;
     //     if (MOTOR_YAW_CHECK_POS()) {
     //         dart_scan.finish_flag = true;
     //         return;
@@ -531,19 +504,19 @@ static void dart_launch_handle()
         dart_launch_manage.launch_start_flag = true;
     }
 
-    if (HAL_GetTick() - dart_launch_manage.launch_continue_time>=3000)
+    if (HAL_GetTick() - dart_launch_manage.launch_continue_time>=1500)
     {
         dart_launch_manage.launch_start_flag = false;
 
         if (dart_goal_set.launcherable_num == 3 || dart_goal_set.launcherable_num == 1)
         {
+            trigger_off();
             gimbal_dart.mode = DART_READY;
         }
         else if (dart_goal_set.launcherable_num == 2)
         {
             gimbal_dart.mode = DART_BACK;
             dart_goal_set.dart_goal = GOAL_BASE_STATION;
-            //dart_goal_set.dart_goal = GOAL_NOT_SELECT;
         }
         else if (dart_goal_set.launcherable_num == 4)
         {
@@ -559,12 +532,12 @@ static void dart_launch_handle()
 
 static void set_drive_distance()
 {
-    dart_ready_manage.ready_set_drive_left_distance = (DART_LENGTH-SLIDE_LENGTH-7.0);
-    dart_ready_manage.ready_set_drive_right_distance = -(DART_LENGTH-SLIDE_LENGTH-7.0);
+    dart_ready_manage.ready_set_drive_left_distance = (DART_LENGTH-SLIDE_LENGTH-8.0);
+    dart_ready_manage.ready_set_drive_right_distance = -(DART_LENGTH-SLIDE_LENGTH-8.0);
 }
 
 static void set_turn_distance() {
-    dart_ready_manage.ready_set_drive_left_distance = (DART_LENGTH-SLIDE_LENGTH - 10 - 108.95);//43
+    dart_ready_manage.ready_set_drive_left_distance = (DART_LENGTH-SLIDE_LENGTH - 10 - 108.95);
     dart_ready_manage.ready_set_drive_right_distance = -(DART_LENGTH-SLIDE_LENGTH-10 - 108.95);
 }
 
@@ -601,18 +574,19 @@ static void set_lifting_reset_distance() {
 
 static void trigger_open()
 {
-    __HAL_TIM_SetCompare(Servo_Trigger_TIM, Servo_Trigger_Channel, 1500);
+    __HAL_TIM_SetCompare(Servo_Trigger_TIM, Servo_Trigger_Channel, 1900);
 }
 
 static void trigger_off()
 {
-    __HAL_TIM_SetCompare(Servo_Trigger_TIM, Servo_Trigger_Channel, 1200);
+    __HAL_TIM_SetCompare(Servo_Trigger_TIM, Servo_Trigger_Channel, 1500);
 }
 
 static void dart_ready()
 {
     switch (dart_ready_manage.ready_process_step)
     {
+        //设置上弹位置
         case 0:
             {
                 dart_ready_manage.set_drive_distance();
@@ -620,6 +594,7 @@ static void dart_ready()
             }
         break;
 
+        //推板下到上弹位置
         case 1:
             {
                 launcher_dart.push_motor_l.angle_p.set = dart_ready_manage.ready_start_drive_left_distance;
@@ -631,6 +606,7 @@ static void dart_ready()
             }
         break;
 
+        //
         case 2:
             {
                 if (dart_ready_manage.ready_drive_slow_ok == false)
@@ -820,14 +796,17 @@ static void dart_ready()
 
 static void dart_ready_turn()
 {
-    //gimbal_dart.motor_yaw.angle_p.set = gimbal_dart.motor_yaw.angle_p.get;
-    switch (dart_ready_manage.ready_process_step) {
+    switch (dart_ready_manage.ready_process_step)
+    {
+        //设置滑台到上弹位置
         case 0:
         {
             dart_ready_manage.set_turn_distance();
             dart_ready_manage.ready_process_step ++;
         }
             break;
+
+        //推板到RESET位置，扳机到位
         case 1:
         {
             launcher_dart.push_motor_l.angle_p.set = dart_ready_manage.ready_start_drive_left_distance;
@@ -845,7 +824,8 @@ static void dart_ready_turn()
             }
         }
             break;
-        //下到上弹位置
+
+        //先缓再快下到上弹位置
         case 2:
         {
             if (dart_ready_manage.ready_drive_slow_ok == false)
@@ -864,7 +844,7 @@ static void dart_ready_turn()
             {
                 launcher_dart.push_motor_l.angle_p.set = dart_ready_manage.ready_set_drive_left_distance;
                 launcher_dart.push_motor_r.angle_p.set = dart_ready_manage.ready_set_drive_right_distance;
-                if (MOTOR_PUSH_L_CHECK_POS()&&MOTOR_PUSH_R_CHECK_POS()&&!dart_ready_manage.ready_turn_set_ok)
+                if (MOTOR_PUSH_L_CHECK_POS() && MOTOR_PUSH_R_CHECK_POS() && !dart_ready_manage.ready_turn_set_ok)
                 {
                     turndish_dart.turn_angle_set = turndish_dart.turn_angle_ver[++turndish_dart.turn_angle_step];
                     dart_ready_manage.ready_turn_set_ok = true;
@@ -901,6 +881,8 @@ static void dart_ready_turn()
             }
         }
             break;
+
+        //下到扳机
         case 4:
         {
             dart_ready_manage.set_drive_distance();
@@ -916,8 +898,7 @@ static void dart_ready_turn()
             }
 
             if ((HAL_GetTick() - dart_ready_manage.ready_load_time > 2000) &&
-                dart_ready_manage.ready_load_ok &&
-                MOTOR_DM_TURN_CHECK_POS() )
+                dart_ready_manage.ready_load_ok && MOTOR_DM_TURN_CHECK_POS() )
             {
                 dart_ready_manage.ready_process_step++;
                 dart_ready_manage.ready_turn_set_ok = false;
@@ -926,6 +907,7 @@ static void dart_ready_turn()
         }
             break;
 
+        //转盘归位
         case 5:
         {
             if (!dart_ready_manage.ready_turn_set_ok) {
@@ -944,6 +926,7 @@ static void dart_ready_turn()
         }
             break;
 
+        //推板回到原始位置
         case 6:
         {
             launcher_dart.push_motor_l.angle_p.set = launcher_dart.reset_push_pos;
@@ -964,6 +947,8 @@ static void dart_ready_turn()
             (void)ZP10S_Move(&dart_bus_servo, 3U, DART_BUS_SERVO_CLOSE_PULSE_US, DART_BUS_SERVO_MOVE_TIME_MS);
         }
             break;
+
+        //第一发直接上弹
         case 7:
         {
             if (dart_ready_manage.ready_drive_slow_ok == false)
@@ -1003,10 +988,166 @@ static void dart_ready_turn()
     }
 }
 
+static void dart_ready_landslide()
+{
+    switch (dart_ready_manage.ready_process_step)
+    {
+        case 0:
+        {
+            if (dart_goal_set.launcherable_num >= 2)
+            {
+                if (!dart_ready_manage.ready_set_flag)
+                {
+                    dart_servo_up();
+                    dart_ready_manage.ready_servo_up_time = HAL_GetTick();
+                    dart_ready_manage.ready_set_flag = true;
+                }
+
+                if (HAL_GetTick() - dart_ready_manage.ready_servo_up_time > 800)
+                {
+                    dart_servo_limit_down();
+                    dart_ready_manage.ready_set_flag = false;
+                    dart_ready_manage.ready_process_step++;
+                }
+            }
+            else
+            {
+                dart_ready_manage.ready_process_step++;
+            }
+        }
+            break;
+
+        case 1:
+        {
+            launcher_dart.push_motor_l.angle_p.set = dart_ready_manage.ready_start_drive_left_distance;
+            launcher_dart.push_motor_r.angle_p.set = dart_ready_manage.ready_start_drive_right_distance;
+            launcher_dart.trigger_motor.angle_p.set = dart_goal_set.trigger_distance_set[dart_goal_set.dart_goal][dart_goal_set.launcherable_num];
+            if (MOTOR_PUSH_L_CHECK_POS() && MOTOR_PUSH_R_CHECK_POS() && MOTOR_TRIGGER_CHECK_POS())
+            {
+                if (dart_goal_set.launcherable_num != 0)
+                {
+                    dart_ready_manage.ready_process_step++;
+                }
+                else
+                {
+                    dart_ready_manage.ready_process_step = 5;
+                }
+                dart_ready_manage.set_drive_distance();
+            }
+        }
+                break;
+
+        case 2:
+        {
+            if (dart_ready_manage.ready_drive_slow_ok == false)
+            {
+                dart_ready_manage.ready_drive_down_time = HAL_GetTick();
+                dart_ready_manage.ready_drive_slow_ok = true;
+            }
+            if (HAL_GetTick() - dart_ready_manage.ready_drive_down_time < 1000)
+            {
+                launcher_dart.push_motor_l.angle_p.set = 0xff;
+                launcher_dart.push_motor_l.speed_p.set = 2000;
+                launcher_dart.push_motor_r.angle_p.set = 0xff;
+                launcher_dart.push_motor_r.speed_p.set = -2000;
+            }
+            else
+            {
+                dart_servo_limit_up();
+                launcher_dart.push_motor_l.angle_p.set = dart_ready_manage.ready_set_drive_left_distance;
+                launcher_dart.push_motor_r.angle_p.set = dart_ready_manage.ready_set_drive_right_distance;
+                if (MOTOR_PUSH_L_CHECK_POS() && MOTOR_PUSH_R_CHECK_POS())
+                {
+                    trigger_off();
+                    if (!dart_ready_manage.ready_load_ok)
+                    {
+                        dart_ready_manage.ready_load_time = HAL_GetTick();
+                        dart_ready_manage.ready_load_ok = true;
+                    }
+                }
+
+                if ((HAL_GetTick() - dart_ready_manage.ready_load_time > 500) && dart_ready_manage.ready_load_ok)
+                {
+                    dart_ready_manage.ready_process_step++;
+                    dart_ready_manage.ready_load_ok = false;
+                }
+            }
+        }
+            break;
+
+        case 3:
+        {
+            launcher_dart.push_motor_l.angle_p.set = launcher_dart.reset_push_pos;
+            launcher_dart.push_motor_r.angle_p.set = -launcher_dart.reset_push_pos;
+
+            dart_servo_down();
+
+            if (!dart_ready_manage.ready_load_ok)
+            {
+                dart_ready_manage.ready_load_time = HAL_GetTick();
+                dart_ready_manage.ready_load_ok = true;
+            }
+            if ((HAL_GetTick() - dart_ready_manage.ready_load_time > 1000) && dart_ready_manage.ready_load_ok)
+            {
+                dart_ready_manage.ready_process_step++;
+                dart_ready_manage.ready_load_ok = false;
+            }
+        }
+            break;
+
+        case 4:
+        {
+            if (MOTOR_PUSH_L_CHECK_POS() && MOTOR_PUSH_R_CHECK_POS() && MOTOR_TRIGGER_CHECK_POS()) {
+                    dart_ready_manage.ready_finish_flag = true;
+            }
+        }
+            break;
+
+        case 5:
+        {
+            if (dart_ready_manage.ready_drive_slow_ok == false)
+            {
+                dart_ready_manage.ready_drive_down_time = HAL_GetTick();
+                dart_ready_manage.ready_drive_slow_ok =true;
+            }
+            if (HAL_GetTick() - dart_ready_manage.ready_drive_down_time <1000)
+            {
+                launcher_dart.push_motor_l.angle_p.set = 0xff;
+                launcher_dart.push_motor_l.speed_p.set = 2000;
+                launcher_dart.push_motor_r.angle_p.set = 0xff;
+                launcher_dart.push_motor_r.speed_p.set = -2000;
+            }
+            else
+            {
+                launcher_dart.push_motor_l.angle_p.set = dart_ready_manage.ready_set_drive_left_distance;
+                launcher_dart.push_motor_r.angle_p.set = dart_ready_manage.ready_set_drive_right_distance;
+                if (MOTOR_PUSH_L_CHECK_POS() && MOTOR_PUSH_R_CHECK_POS())
+                {
+                    trigger_off();
+                    if (!dart_ready_manage.ready_load_ok)
+                    {
+                        dart_ready_manage.ready_load_time = HAL_GetTick();
+                        dart_ready_manage.ready_load_ok = true;
+                    }
+                }
+                if ((HAL_GetTick() - dart_ready_manage.ready_load_time > 500) && dart_ready_manage.ready_load_ok)
+                {
+                    launcher_dart.push_motor_l.angle_p.set = launcher_dart.reset_push_pos;
+                    launcher_dart.push_motor_r.angle_p.set = -launcher_dart.reset_push_pos;
+                    dart_ready_manage.ready_load_ok = false;
+                    dart_ready_manage.ready_process_step = 4;
+                }
+
+
+            }
+        }
+            break;
+    }
+}
+
 static void dart_ready_handle()
 {
-    //dart_ready();
-    dart_ready_turn();
+    dart_ready_landslide();
 }
 
 static void dart_goal_set_handle()
@@ -1040,10 +1181,8 @@ static void dart_control_handle()
         trigger_open();
     }
     yaw_control();
-    turn_control();
     drive_control();
     trigger_control();
-    //turndish_dart.turn_angle_set = turndish_dart.turn_angle_ver[0];
 }
 
 
@@ -1133,19 +1272,15 @@ static void yaw_control()
 
 static void dart_back_handle()
 {
-    DM_Send_CMD(CAN_1, DM6006_TURN_MOTOR_ID, DM_Enable_CMD);
-
-    turndish_dart.turn_angle_set = turndish_dart.turn_angle_ver[turndish_dart.turn_angle_step];
 
     if (!dart_back.dart_back_flag)
     {
         dart_pos_reset();
-        trigger_open();
+        trigger_off();
     }
     if (MOTOR_PUSH_L_CHECK_POS() && MOTOR_YAW_CHECK_POS() &&
         MOTOR_PUSH_R_CHECK_POS() && MOTOR_TRIGGER_CHECK_POS() &&
-        MOTOR_DM_TURN_CHECK_POS()&&
-        !dart_back.dart_back_flag)
+        MOTOR_DM_TURN_CHECK_POS() && !dart_back.dart_back_flag)
     {
         dart_back.dart_back_flag = true;
     }
@@ -1158,8 +1293,7 @@ static void dart_relax_handle()
     launcher_dart.trigger_motor.give_current=0;
     turndish_dart.turn_l_motor.give_current=0;
     turndish_dart.turn_r_motor.give_current=0;
-    DM_Send_CMD(CAN_1, DM6006_TURN_MOTOR_ID, DM_Disable_CMD);
-    trigger_open();
+    trigger_off();
     if (dart_goal_set.launcherable_num>=4) {
         dart_goal_set.launcherable_num = 0;
     }
@@ -1167,18 +1301,39 @@ static void dart_relax_handle()
 
 }
 
-static void dart_init()
+static void dart_servo_down()
 {
     //右加下，减上
-    __HAL_TIM_SetCompare(Servo_Turn_RightFront_TIM, Servo_Turn_RightFront_Channel, 1800);//1000，2400，
-    __HAL_TIM_SetCompare(Servo_Turn_RightBack_TIM, Servo_Turn_RightBack_Channel, 1810);//1010，2410
-    __HAL_TIM_SetCompare(Turn_Limit_TIM, Turn_Limit_Channel, 1500);
+    __HAL_TIM_SetCompare(Servo_Turn_RightFront_TIM, Servo_Turn_RightFront_Channel, 2190);
+    __HAL_TIM_SetCompare(Servo_Turn_RightBack_TIM, Servo_Turn_RightBack_Channel, 2200);
     //左加上，减下
-    __HAL_TIM_SetCompare(Servo_Turn_LeftFront_TIM, Servo_Turn_LeftFront_Channel, 1220);//2020，620
-    __HAL_TIM_SetCompare(Servo_Turn_LeftBack_TIM, Servo_Turn_LeftBack_Channel, 1190);//1990，590
+    __HAL_TIM_SetCompare(Servo_Turn_LeftFront_TIM, Servo_Turn_LeftFront_Channel, 830);
+    __HAL_TIM_SetCompare(Servo_Turn_LeftBack_TIM, Servo_Turn_LeftBack_Channel, 800);
+}
 
-    dart_bus_servo_close_load();
-    trigger_open();
+static void dart_servo_up()
+{
+    //右加下，减上
+    __HAL_TIM_SetCompare(Servo_Turn_RightFront_TIM, Servo_Turn_RightFront_Channel, 1000);
+    __HAL_TIM_SetCompare(Servo_Turn_RightBack_TIM, Servo_Turn_RightBack_Channel, 1010);
+    //左加上，减下
+    __HAL_TIM_SetCompare(Servo_Turn_LeftFront_TIM, Servo_Turn_LeftFront_Channel, 2020);
+    __HAL_TIM_SetCompare(Servo_Turn_LeftBack_TIM, Servo_Turn_LeftBack_Channel, 1990);
+}
+static void dart_servo_limit_down()
+{
+    __HAL_TIM_SetCompare(Turn_Limit_TIM, Turn_Limit_Channel, 800);//1400
+}
+
+static void dart_servo_limit_up()
+{
+    __HAL_TIM_SetCompare(Turn_Limit_TIM, Turn_Limit_Channel, 1400);//1400
+}
+static void dart_init()
+{
+    __HAL_TIM_SetCompare(Turn_Limit_TIM, Turn_Limit_Channel, 1400);//1400
+
+    trigger_off();
     //模式初始化
     gimbal_dart.mode=DART_RELAX;
     //pid初始化
@@ -1268,61 +1423,44 @@ static void dart_init()
 
     first_order_filter_init(&filter_yaw_in,5,30);
 
-#if 0   //AI系列
-    dart_goal_set.trigger_distance_set[GOAL_NOT_SELECT][0] = -68.6753;
-    dart_goal_set.trigger_distance_set[GOAL_NOT_SELECT][1] = -63.0224792;
-    dart_goal_set.trigger_distance_set[GOAL_NOT_SELECT][2] = -67.0299621;
-    dart_goal_set.trigger_distance_set[GOAL_NOT_SELECT][3] = -64.0862838;
+    dart_goal_set.trigger_distance_set[GOAL_NOT_SELECT][0] = 5;
+    dart_goal_set.trigger_distance_set[GOAL_NOT_SELECT][1] = 5;
+    dart_goal_set.trigger_distance_set[GOAL_NOT_SELECT][2] = 5;
+    dart_goal_set.trigger_distance_set[GOAL_NOT_SELECT][3] = 5;
 
-    dart_goal_set.trigger_distance_set[GOAL_FRONT_STATION][0] = -59.6753;
-    dart_goal_set.trigger_distance_set[GOAL_FRONT_STATION][1] = -60.2224792;
-    dart_goal_set.trigger_distance_set[GOAL_FRONT_STATION][2] = -60.9299621;
-    dart_goal_set.trigger_distance_set[GOAL_FRONT_STATION][3] = -61.8862838;
+    dart_goal_set.trigger_distance_set[GOAL_FRONT_STATION][0] = 5;
+    dart_goal_set.trigger_distance_set[GOAL_FRONT_STATION][1] = 6;
+    dart_goal_set.trigger_distance_set[GOAL_FRONT_STATION][2] = 7;
+    dart_goal_set.trigger_distance_set[GOAL_FRONT_STATION][3] = 8;
 
-    dart_goal_set.trigger_distance_set[GOAL_BASE_STATION][0] = -82.00;
-    dart_goal_set.trigger_distance_set[GOAL_BASE_STATION][1] = -80.70;
-    dart_goal_set.trigger_distance_set[GOAL_BASE_STATION][2] = -81.00;
-    dart_goal_set.trigger_distance_set[GOAL_BASE_STATION][3] = -79.40;
-#else//Q系列
-    dart_goal_set.trigger_distance_set[GOAL_NOT_SELECT][0] = -68.2753;
-    dart_goal_set.trigger_distance_set[GOAL_NOT_SELECT][1] = -62.7224792;
-    dart_goal_set.trigger_distance_set[GOAL_NOT_SELECT][2] = -67.0299621;
-    dart_goal_set.trigger_distance_set[GOAL_NOT_SELECT][3] = -64.0862838;
-
-    dart_goal_set.trigger_distance_set[GOAL_FRONT_STATION][0] = -57.6753;
-    dart_goal_set.trigger_distance_set[GOAL_FRONT_STATION][1] = -60.2224792;
-    dart_goal_set.trigger_distance_set[GOAL_FRONT_STATION][2] = -60.9299621;
-    dart_goal_set.trigger_distance_set[GOAL_FRONT_STATION][3] = -61.8862838;
-
-    dart_goal_set.trigger_distance_set[GOAL_BASE_STATION][0] = -77.30;
-    dart_goal_set.trigger_distance_set[GOAL_BASE_STATION][1] = -78.00;
-    dart_goal_set.trigger_distance_set[GOAL_BASE_STATION][2] = -78.50;
-    dart_goal_set.trigger_distance_set[GOAL_BASE_STATION][3] = -80.00;
-#endif
-    //Send_to_Screen_Data(dart_goal_set.trigger_distance_set[GOAL_FRONT_STATION],dart_goal_set.trigger_distance_set[GOAL_BASE_STATION]);
+    dart_goal_set.trigger_distance_set[GOAL_BASE_STATION][0] = 9;
+    dart_goal_set.trigger_distance_set[GOAL_BASE_STATION][1] = 8;
+    dart_goal_set.trigger_distance_set[GOAL_BASE_STATION][2] = 7;
+    dart_goal_set.trigger_distance_set[GOAL_BASE_STATION][3] = 6;
 
 }
 //已完成
 static void dart_mode_set()
 {
-#ifdef GAME_MODE
-        if(switch_is_down(rc_ctrl.rc.s[RC_s_L]) && switch_is_down(rc_ctrl.rc.s[RC_s_R]))
+    if(switch_is_down(rc_ctrl.rc.s[RC_s_L]) && switch_is_down(rc_ctrl.rc.s[RC_s_R]))
+    {
+        gimbal_dart.mode=DART_RELAX;
+    }
+    if(gimbal_dart.mode==DART_RELAX || gimbal_dart.mode==DART_CONTROL)
+    {
+        if (switch_is_mid(rc_ctrl.rc.s[RC_s_L]) && switch_is_mid(rc_ctrl.rc.s[RC_s_R]))
         {
-            gimbal_dart.mode=DART_RELAX;
+            gimbal_dart.mode = DART_BACK;
         }
-        if(gimbal_dart.mode==DART_RELAX || gimbal_dart.mode==DART_CONTROL) {
-            if (switch_is_mid(rc_ctrl.rc.s[RC_s_L]) && switch_is_mid(rc_ctrl.rc.s[RC_s_R])) {
-                gimbal_dart.mode = DART_BACK;
-            }
-        }
+    }
 #if 1
     if (switch_is_up(rc_ctrl.rc.s[RC_s_L]) && switch_is_up(rc_ctrl.rc.s[RC_s_R]))
-        {
-            gimbal_dart.mode = DART_CONTROL;
-        }
+    {
+        gimbal_dart.mode = DART_CONTROL;
+    }
 #else
 
-#if 1 //通过裁判系统自动发射
+#if 0 //通过裁判系统自动发射
     if(gimbal_dart.mode==DART_BACK && dart_back.dart_back_flag && dart_goal_set.dart_goal != GOAL_NOT_SELECT && ((dart_launch_mode == 0x01 && dart_goal_set.launcherable_num <= 1) || (dart_launch_mode == 0x02 && dart_goal_set.launcherable_num > 1)) && gimbal_dart.mode!= DART_CONTROL)
     {
         dart_back.dart_back_flag = false;
@@ -1349,7 +1487,7 @@ static void dart_mode_set()
             dart_ready_manage.ready_set_flag = false;
             dart_ready_manage.ready_process_step = 0;
         }
-#if 1
+#if 1//紧急措施，但好像没用
         if(gimbal_dart.mode!=DART_RELAX && gimbal_dart.mode!=DART_BACK)
         {
             if(rc_ctrl.rc.ch[2]>400&&rc_ctrl.rc.ch[3]>400&&rc_ctrl.rc.ch[0]<-400&&rc_ctrl.rc.ch[1]>400)
@@ -1361,90 +1499,30 @@ static void dart_mode_set()
 #endif
         if(gimbal_dart.mode==DART_SCAN && dart_scan.finish_flag && gimbal_dart.mode!= DART_CONTROL)//&& dart_scan.finish_flag
         {
-            if(rc_ctrl.rc.ch[4]<-500 || launch_grant)// || dart_ready_manage.ready_door_opened == true
+            if(rc_ctrl.rc.ch[4]<-500 || launch_grant)
             {
                 gimbal_dart.mode=DART_LAUNCH;
                 dart_scan.first_flag = false;
                 dart_scan.finish_flag = false;
             }
         }
-#elif
-        if(gimbal_dart.mode==DART_RELAX || gimbal_dart.mode==DART_CONTROL)
-        {
-            if(switch_is_mid(rc_ctrl.rc.s[RC_s_L]) && switch_is_mid(rc_ctrl.rc.s[RC_s_R]))
-            {
-                gimbal_dart.mode=DART_BACK;
-                dart_back.dart_back_flag = false;
-            }
-        }
-        if(switch_is_up(rc_ctrl.rc.s[RC_s_L]) && switch_is_up(rc_ctrl.rc.s[RC_s_R]) &&
-            (gimbal_dart.mode==DART_BACK && dart_back.dart_back_flag) &&
-            rc_ctrl.rc.ch[4]==0)
-        {
-            gimbal_dart.mode=DART_CONTROL;
-        }
-        if(gimbal_dart.mode==DART_BACK && rc_ctrl.rc.ch[4]<-500)
-        {
-            if(switch_is_up(rc_ctrl.rc.s[RC_s_L]))
-            {
-                launcherable_num=2;
-            }
-            if(switch_is_down(rc_ctrl.rc.s[RC_s_L]))
-            {
-                launcherable_num=1;
-            }
-            if(switch_is_up(rc_ctrl.rc.s[RC_s_R]))
-            {
-                dart_goal=GOAL_FRONT_STATION;
-            }
-            if(switch_is_down(rc_ctrl.rc.s[RC_s_R]))
-            {
-                dart_goal=GOAL_BASE_STATION;
-            }
-            if(launcherable_num>0 && dart_goal>0)
-            {
-                gimbal_dart.mode=DART_GOAL_SET;
-            }
-        }
-        if(gimbal_dart.mode==DART_GOAL_SET)
-        {
-            if(rc_ctrl.rc.ch[2]>400&&rc_ctrl.rc.ch[3]>400&&rc_ctrl.rc.ch[0]<-400&&rc_ctrl.rc.ch[1]>400)
-            {
-                gimbal_dart.mode=DART_READY;
-            }
-        }
-        if(gimbal_dart.mode==DART_READY)
-        {
-            if(switch_is_up(rc_ctrl.rc.s[RC_s_L])&&dart_ready_manage.ready_finish_flag == true)
-            {
-                gimbal_dart.mode=DART_TRIGGER;
-                dart_ready_manage.ready_finish_flag = false;
-            }
-        }
-        if (gimbal_dart.mode==DART_TRIGGER)
-        {
-            if(rc_ctrl.rc.ch[4]<-500)
-            {
-                gimbal_dart.mode=DART_LAUNCH;
-            }
-        }
-#endif
+
 }
 
 static void dart_data_update()
 {
-#if 1
-    if(switch_is_up(rc_ctrl.rc.s[RC_s_R])&&(gimbal_dart.mode!=DART_TRIGGER&&gimbal_dart.mode!=DART_READY&&gimbal_dart.mode!=DART_RELAX)&&!dart_goal_set.dart_goal)
+
+    if(switch_is_up(rc_ctrl.rc.s[RC_s_R]) && (gimbal_dart.mode != DART_TRIGGER && gimbal_dart.mode != DART_READY && gimbal_dart.mode != DART_RELAX) && !dart_goal_set.dart_goal)
     {
         dart_goal_set.dart_goal = GOAL_FRONT_STATION;
-        gimbal_dart.motor_yaw.angle_p.set=dart_goal_set.yaw_angle_set[dart_goal_set.dart_goal];
+        gimbal_dart.motor_yaw.angle_p.set = dart_goal_set.yaw_angle_set[dart_goal_set.dart_goal];
     }
-    if(switch_is_up(rc_ctrl.rc.s[RC_s_L])&&(gimbal_dart.mode!=DART_TRIGGER&&gimbal_dart.mode!=DART_READY&&gimbal_dart.mode!=DART_RELAX)&&!dart_goal_set.dart_goal)
+    if(switch_is_up(rc_ctrl.rc.s[RC_s_L]) && (gimbal_dart.mode != DART_TRIGGER && gimbal_dart.mode != DART_READY && gimbal_dart.mode != DART_RELAX) && !dart_goal_set.dart_goal)
     {
         dart_goal_set.dart_goal = GOAL_BASE_STATION;
         gimbal_dart.motor_yaw.angle_p.set=dart_goal_set.yaw_angle_set[dart_goal_set.dart_goal];
     }
-#endif
+
     gimbal_dart.motor_yaw.angle_p.get=yaw_distance_conversion(gimbal_dart.motor_yaw.motor_measure->total_ecd);
     first_order_filter_cali(&filter_yaw_in,robot_ctrl.yaw);
     launcher_dart.push_motor_r.angle_p.get=drive_distance_conversion(launcher_dart.push_motor_r.motor_measure->total_ecd);

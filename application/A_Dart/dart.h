@@ -14,32 +14,32 @@
 #define SLIDE_LENGTH         105
 
 //YAW轴角度环PID
-#define YAW_ANGLE_PID_KP     900.0f//140
+#define YAW_ANGLE_PID_KP     1000.0f//140
 #define YAW_ANGLE_PID_KI     0.0f//0.008
 #define YAW_ANGLE_PID_KD     0.0f//1800
 #define YAW_ANGLE_MAX_OUT    10000.0f
 #define YAW_ANGLE_MAX_IOUT   3000.0f
 //YAW轴速度环PID
-#define YAW_SPEED_PID_KP     75.0f//3.0
+#define YAW_SPEED_PID_KP     40.0f//3.0
 #define YAW_SPEED_PID_KI     0.0f//1.3
 #define YAW_SPEED_PID_KD     0.0f//0
-#define YAW_SPEED_MAX_OUT    25000.0f
-#define YAW_SPEED_MAX_IOUT   25000.0f
+#define YAW_SPEED_MAX_OUT    16000.0f
+#define YAW_SPEED_MAX_IOUT   16000.0f
 
 //推动电机角度PID
 #define DRIVE_ANGLE_left_PID_KP       100.0f//150
-#define DRIVE_ANGLE_left_PID_KI       0.001f//0.01
-#define DRIVE_ANGLE_left_PID_KD       1.0f
+#define DRIVE_ANGLE_left_PID_KI       0.00f//0.01
+#define DRIVE_ANGLE_left_PID_KD       0.00f
 #define DRIVE_ANGLE_right_PID_KP      100.0f//150
-#define DRIVE_ANGLE_right_PID_KI      0.001//0.01
-#define DRIVE_ANGLE_right_PID_KD      1.0f
+#define DRIVE_ANGLE_right_PID_KI      0.00//0.01
+#define DRIVE_ANGLE_right_PID_KD      0.0f
 #define DRIVE_ANGLE_MAX_OUT           10000.0f
 #define DRIVE_ANGLE_MAX_IOUT          3000.0f
 //推动电机速度PID
-#define DRIVE_SPEED_left_PID_KP       35.0f//12
+#define DRIVE_SPEED_left_PID_KP       20.0f//12
 #define DRIVE_SPEED_left_PID_KI       0.0f
 #define DRIVE_SPEED_left_PID_KD       0.0f
-#define DRIVE_SPEED_right_PID_KP      35.0f//12
+#define DRIVE_SPEED_right_PID_KP      20.0f//12
 #define DRIVE_SPEED_right_PID_KI      0.0f
 #define DRIVE_SPEED_right_PID_KD      0.0f
 #define DRIVE_SPEED_MAX_OUT           16000.0f
@@ -71,14 +71,14 @@
 #define TURN_DISH_SPEED_MAX_OUT    16000.0f
 #define TURN_DISH_SPEED_MAX_IOUT   16000.0f
 
-#define RESET_YAW_POS                0.0f
+#define RESET_YAW_POS                5.0f
 #define MIN_YAW_POS                  0.0f
 #define MAX_YAW_POS                  100.0f
 
-#define RIGHT_YAW_POS                5.0f
-#define MID_YAW_POS                  5.0f
+#define RIGHT_YAW_POS                55.0f
+#define MID_YAW_POS                  50.0f
 
-#define RESET_TRIGGER_POS            (5.0f)
+#define RESET_TRIGGER_POS            (50.0f)
 #define MAX_TRIGGER_POS              (100.0f)
 #define MIN_TRIGGER_POS              (0.0f)
 
@@ -338,6 +338,7 @@ typedef struct
     bool ready_turn_set_ok;
     uint32_t ready_drive_down_time;
     uint32_t ready_load_time;
+    uint32_t ready_servo_up_time;
     uint32_t ready_turn_set_time;
     uint32_t ready_drive_up_time;
     float ready_set_drive_right_distance;
